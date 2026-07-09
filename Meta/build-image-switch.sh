@@ -22,6 +22,8 @@ if [ -z "${SWITCHROOT_BOOTSTACK_DIR:-}" ]; then
     die "SWITCHROOT_BOOTSTACK_DIR must point to a Switchroot L4T boot directory containing bl31.bin, bl33.bin, boot.scr, initramfs, and nx-plat.dtimg"
 fi
 
+switch_rootdev="${SWITCH_ROOTDEV:-mmcblk0p1}"
+
 kernel_bin="${PWD}/Kernel/Kernel.bin"
 dts="${SERENITY_SOURCE_DIR}/Meta/Switch/serenity-switch.dts"
 output_dir="${PWD}/switch_first_boot"
@@ -50,11 +52,13 @@ cp "${SWITCHROOT_BOOTSTACK_DIR}/initramfs" "${serenity_dir}/initramfs"
 cp "${SWITCHROOT_BOOTSTACK_DIR}/nx-plat.dtimg" "${serenity_dir}/nx-plat.dtimg"
 dtc -I dts -O dtb -o "${serenity_dir}/tegra210-nintendo-switch-serenity.dtb" "${dts}"
 
-cat >"${hekate_ini_dir}/serenity.ini" <<'EOF'
+cat >"${hekate_ini_dir}/serenity.ini" <<EOF
 [SerenityOS First Boot]
 l4t=1
 boot_prefixes=/switchroot/serenity/
 id=SWR-SER
+rootdev=${switch_rootdev}
+bootargs_extra=init=/bin/init system_mode=text
 r2p_action=normal
 fbconsole=0
 uart_port=0

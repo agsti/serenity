@@ -6,17 +6,21 @@ include temporary debug probes, failed assumptions, and current unknowns.
 
 ## Goal
 
-The current milestone is a proof of life on a Nintendo Switch through Hekate's
-L4T boot flow:
+The current known-good milestone is a Nintendo Switch boot through Hekate's L4T
+flow into a Serenity text shell:
 
 - Hekate launches the Switchroot L4T boot stack.
 - U-Boot loads a Serenity AArch64 image.
-- Serenity reaches its first AArch64 instructions.
-- With no UART available, early progress must be visible on the screen or
-  inferred from boot behavior.
+- Serenity initializes the Switch framebuffer handoff and SDHCI controller.
+- Serenity mounts the ext2 root filesystem from the SD card.
+- `/bin/init` starts SystemServer in text mode and reaches Shell.
 
-This is not yet expected to mount a root filesystem, use SD/eMMC from Serenity,
-or reach the desktop.
+Known-good milestone:
+Hekate/L4T -> U-Boot -> Serenity uImage -> Switchroot DTB -> SDHCI -> ext2
+root -> /bin/init -> SystemServer text mode -> Shell.
+
+Keep `system_mode=text` for first-boot packages until graphical device support
+exists.
 
 ## Committed Serenity Changes
 
@@ -156,6 +160,8 @@ The updated `serenity.ini` used:
 l4t=1
 boot_prefixes=/switchroot/serenity/
 id=SWR-SER
+rootdev=mmcblk0p2
+bootargs_extra=init=/bin/init system_mode=text
 r2p_action=normal
 fbconsole=0
 uart_port=0
@@ -164,6 +170,7 @@ uart_port=0
 The local packaging command was:
 
 ```sh
+SWITCH_ROOTDEV=mmcblk0p2 \
 SWITCHROOT_BOOTSTACK_DIR=/path/to/switchroot/ubuntu-jammy \
 ninja -C Build/aarch64 switch-first-boot-package
 ```
@@ -181,17 +188,43 @@ nx-plat.dtimg
 
 These files are not Serenity-owned and should not be vendored into the repo.
 
-## Current Debug Probes
+## SD Root Filesystem
 
-There are temporary debug changes in `Kernel/Arch/aarch64/boot.S`.
+The known-good SD layout is:
+
+```text
+Partition 1: FAT32 Switchroot/Hekate boot files.
+Partition 2: ext2 Serenity root filesystem.
+Generated Hekate config must set rootdev=mmcblk0p2.
+```
+
+Build and refresh the ext2 root filesystem from the host with:
+
+```sh
+ninja -C Build/aarch64 install
+sudo mount /dev/sda2 Build/aarch64/mnt
+cd Build/aarch64
+sudo -E env \
+  SERENITY_SOURCE_DIR=/home/gus/projects/serenity \
+  SERENITY_ARCH=aarch64 \
+  SERENITY_TOOLCHAIN=GNU \
+  ../../Meta/build-root-filesystem.sh
+cd /home/gus/projects/serenity
+sudo umount Build/aarch64/mnt
+```
+
+## Current Debug State
+
+The temporary halt in `Kernel/Arch/aarch64/boot.S` has been removed. The
+kernel now continues through the normal AArch64 entry path after the ARM64
+Image header branch.
 
 The first probe halted immediately after the ARM64 Image header branch. Result:
 
 - The Switch hung instead of returning to Hekate.
 - This proves the L4T/U-Boot chain reached Serenity's image.
 
-The current probe writes a solid color to the guessed framebuffer before any
-MPIDR/core check, then halts:
+The later framebuffer probe used this guessed address:
 
 ```text
 framebuffer paddr = 0xc0400000
@@ -199,17 +232,33 @@ size              = 0x003c0000
 pixel value       = 0xffff00ff
 ```
 
-Expected interpretations:
+That address is not the framebuffer advertised by the Switchroot Jammy boot
+flow. The extracted `nx-plat.dtimg` DTBs do not include a `simple-framebuffer`
+node, and the copied `boot.scr` ignores Serenity's generated
+`tegra210-nintendo-switch-serenity.dtb`. Instead, the Switchroot boot script
+sets:
 
-- Solid color and hang:
-  - Serenity entry works.
-  - The guessed framebuffer address is visible.
-- Black screen and hang:
-  - Serenity entry works.
-  - The guessed framebuffer address is wrong, not visible, or display scanout
-    is not preserved by the bootstack.
-- Black screen and return to Hekate:
-  - L4T/U-Boot failed before useful Serenity execution, or a reset path fired.
+```text
+tegra_fbmem=0x400000@0xf5a00000
+```
+
+The current Serenity Switch platform init publishes that framebuffer to the
+existing boot framebuffer console path as:
+
+```text
+paddr  = 0xf5a00000
+width  = 720
+height = 1280
+pitch  = 2880
+format = BGRx8888
+```
+
+This matches Hekate's native portrait framebuffer layout for the built-in
+panel. Hekate draws landscape content by rotating writes into this layout
+instead of by exposing a conventional `1280 * 4` byte pitch. If Serenity
+describes the buffer as `1280x720` with pitch `5120`, early console clearing
+and glyph writes run past each displayed row and produce garbage on the right
+side of the screen.
 
 ## Observed Results
 
@@ -223,7 +272,9 @@ So far:
 - Adding an ARM64 Image header did not fix that old layout.
 - Switching to the Jammy-style `uImage` layout made the immediate-halt probe
   hang, proving Serenity image entry.
-- The next active test is the framebuffer color-fill probe.
+- The framebuffer color-fill probe was removed so the kernel can continue into
+  normal init and use the Switchroot-advertised framebuffer for early console
+  output.
 
 ## Current Best Hypotheses
 
@@ -235,27 +286,51 @@ Known:
 - Serenity's raw `Kernel.bin` needs boot-protocol wrapping for this stack.
 - U-Boot `uImage` at load/entry address `0x80200000` reaches Serenity's first
   instructions.
+- The Switchroot DT image does not appear to provide `simple-framebuffer`;
+  framebuffer handoff currently comes from the Switchroot `tegra_fbmem`
+  bootarg convention.
+- The Switchroot/Hekate framebuffer memory layout is native portrait
+  `720x1280`, pitch `720 * 4`, even though the user-facing display is normally
+  treated as landscape `1280x720`.
+- The Switchroot DTB uses `compatible = "arm,cortex-a15-gic"` for the GICv2
+  controller and describes the CPU-interface MMIO span as `0x100` bytes. That
+  covers the registers Serenity currently uses, including `GICC_IIDR` at
+  offset `0xfc`; it does not cover the optional deactivate interrupt register
+  at `0x1000`.
+- The Switchroot boot script passes Linux-style storage roots such as
+  `root=/dev/mmcblk0p2`. Serenity now accepts that spelling during boot-device
+  resolution by treating it as SD controller 0, card 0, partition 1
+  (`sd0:0:0;part1` in Serenity's native addressing).
+- The Switchroot DTB exposes the external SD-card slot as root-level
+  `sdhci@700b0000`, compatible `nvidia,tegra210-sdhci`, with `status = "okay"`
+  and `max-clk-limit = <208000000>`. Serenity now has a minimal
+  Nintendo Switch SDHCI devicetree driver that maps this controller and
+  registers it with `StorageManagement`.
 
 Unknown:
 
-- Whether `0xc0400000` is the visible framebuffer for this boot path.
-- Whether the Switchroot DT image contains a usable simple framebuffer node.
+- Whether Serenity should grow a rotated boot framebuffer console for this
+  path, or whether the first milestone can tolerate portrait-orientation
+  output.
 - Whether U-Boot can be made to pass Serenity's DTB directly, or whether we
   should patch the Switchroot DT in `boot.scr`.
-- Whether Serenity can continue past early entry without Switch-specific timer,
-  interrupt, memory-map, or MMU assumptions failing.
+- Whether Hekate/U-Boot leaves the Tegra SDHCI clock, reset, power, and pinmux
+  state usable enough for Serenity's generic SDHCI initialization. The minimal
+  driver currently uses the DT `max-clk-limit` as the SD host clock because
+  Serenity does not yet have a Tegra CAR/reset/pinctrl driver.
 
 ## Useful Commands
 
 Build the AArch64 kernel only:
 
 ```sh
-cmake --build Build/aarch64 --target Kernel
+ninja -C Build/aarch64 Kernel/Kernel.bin
 ```
 
-Build the Switch package with the Switchroot bootstack:
+Build the Switch package with the Switchroot bootstack and ext2 root partition:
 
 ```sh
+SWITCH_ROOTDEV=mmcblk0p2 \
 SWITCHROOT_BOOTSTACK_DIR=/path/to/switchroot/ubuntu-jammy \
 ninja -C Build/aarch64 switch-first-boot-package
 ```
@@ -290,14 +365,11 @@ Inspect a DTB:
 dtc -I dtb -O dts /path/to/file.dtb | rg -n "framebuffer|simple-framebuffer|width|height|stride|c040|f5a0"
 ```
 
-## Next Steps
+## Remaining Work
 
-1. Boot the current framebuffer color-fill probe.
-2. If it hangs black, inspect or extract the effective Switchroot DT from
-   `nx-plat.dtimg` to find the actual framebuffer address.
-3. Replace the guessed `0xc0400000` in the probe and DTS with the real scanout
-   buffer, or modify `boot.scr` to reserve/pass a known simple framebuffer.
-4. Once screen output is confirmed, remove the probe and let Serenity continue
-   into `pre_init`.
-5. If it hangs or resets after removing the probe, add the next visual progress
-   markers in early AArch64 init stages.
+- Add native Tegra display support and switch first-boot packages away from
+  `system_mode=text`.
+- Decide whether Serenity should rotate the early framebuffer console for the
+  Switch's portrait memory layout.
+- Replace bootloader-provided Tegra SDHCI state with native clock, reset,
+  pinctrl, and power management drivers.
