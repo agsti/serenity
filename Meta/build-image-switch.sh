@@ -14,38 +14,49 @@ if ! command -v dtc >/dev/null 2>&1; then
     die "dtc is required to build the Switch first-boot DTB"
 fi
 
+if ! command -v mkimage >/dev/null 2>&1; then
+    die "mkimage is required to build the Switch first-boot uImage; install u-boot-tools"
+fi
+
+if [ -z "${SWITCHROOT_BOOTSTACK_DIR:-}" ]; then
+    die "SWITCHROOT_BOOTSTACK_DIR must point to a Switchroot L4T boot directory containing bl31.bin, bl33.bin, boot.scr, initramfs, and nx-plat.dtimg"
+fi
+
 kernel_bin="${PWD}/Kernel/Kernel.bin"
 dts="${SERENITY_SOURCE_DIR}/Meta/Switch/serenity-switch.dts"
 output_dir="${PWD}/switch_first_boot"
-serenity_dir="${output_dir}/serenity"
-extlinux_dir="${serenity_dir}/extlinux"
+serenity_dir="${output_dir}/switchroot/serenity"
 hekate_ini_dir="${output_dir}/bootloader/ini"
+compressed_kernel="${output_dir}/Kernel.bin.gz"
 
 [ -f "${kernel_bin}" ] || die "missing ${kernel_bin}; run Meta/serenity.sh build aarch64 first"
 [ -f "${dts}" ] || die "missing ${dts}"
+for bootstack_file in bl31.bin bl33.bin boot.scr initramfs nx-plat.dtimg; do
+    [ -f "${SWITCHROOT_BOOTSTACK_DIR}/${bootstack_file}" ] || die "missing ${SWITCHROOT_BOOTSTACK_DIR}/${bootstack_file}"
+done
 
 rm -rf "${output_dir}"
-mkdir -p "${serenity_dir}" "${extlinux_dir}" "${hekate_ini_dir}"
+mkdir -p "${serenity_dir}" "${hekate_ini_dir}"
 
 cp "${kernel_bin}" "${serenity_dir}/Image"
+gzip -c "${kernel_bin}" > "${compressed_kernel}"
+mkimage -A arm64 -O linux -T kernel -C gzip -a 0x80200000 -e 0x80200000 -n "SerenityOS" -d "${compressed_kernel}" "${serenity_dir}/uImage"
+rm -f "${compressed_kernel}"
+
+cp "${SWITCHROOT_BOOTSTACK_DIR}/bl31.bin" "${serenity_dir}/bl31.bin"
+cp "${SWITCHROOT_BOOTSTACK_DIR}/bl33.bin" "${serenity_dir}/bl33.bin"
+cp "${SWITCHROOT_BOOTSTACK_DIR}/boot.scr" "${serenity_dir}/boot.scr"
+cp "${SWITCHROOT_BOOTSTACK_DIR}/initramfs" "${serenity_dir}/initramfs"
+cp "${SWITCHROOT_BOOTSTACK_DIR}/nx-plat.dtimg" "${serenity_dir}/nx-plat.dtimg"
 dtc -I dts -O dtb -o "${serenity_dir}/tegra210-nintendo-switch-serenity.dtb" "${dts}"
-
-cat >"${extlinux_dir}/extlinux.conf" <<'EOF'
-TIMEOUT 1
-DEFAULT serenity
-
-LABEL serenity
-    MENU LABEL SerenityOS first boot
-    LINUX /serenity/Image
-    FDT /serenity/tegra210-nintendo-switch-serenity.dtb
-    APPEND graphics_subsystem_mode=off serial_debug
-EOF
 
 cat >"${hekate_ini_dir}/serenity.ini" <<'EOF'
 [SerenityOS First Boot]
 l4t=1
-boot_prefixes=/serenity/
-sld_type=0x31444C53
+boot_prefixes=/switchroot/serenity/
+id=SWR-SER
+r2p_action=normal
+fbconsole=0
 uart_port=0
 EOF
 
@@ -54,10 +65,9 @@ Copy the contents of this directory to the root of the Switch SD card.
 In Hekate, open More Configs and launch "SerenityOS First Boot".
 
 Expected first milestone:
-- Hekate loads /serenity/Image.
-- Hekate passes /serenity/tegra210-nintendo-switch-serenity.dtb.
-- Serenity recognizes the Nintendo Switch compatible string.
-- Serenity uses the simple-framebuffer node for visible boot or panic text.
+- Hekate loads the Switchroot L4T bootstack from /switchroot/serenity/.
+- U-Boot loads /switchroot/serenity/uImage.
+- Serenity reaches its AArch64 entry point.
 EOF
 
 echo "Switch first-boot package written to ${output_dir}"
