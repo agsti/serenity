@@ -49,7 +49,7 @@ add_executable(EFIPrekernel ${SOURCES})
 add_dependencies(EFIPrekernel Kernel)
 
 target_compile_options(EFIPrekernel PRIVATE -fno-threadsafe-statics)
-target_link_options(EFIPrekernel PRIVATE LINKER:-T ${CMAKE_CURRENT_SOURCE_DIR}/linker.ld LINKER:--no-dynamic-linker -nostdlib)
+target_link_options(EFIPrekernel PRIVATE LINKER:-T ${CMAKE_CURRENT_SOURCE_DIR}/linker.ld LINKER:--no-dynamic-linker -nostdlib LINKER:-z,max-page-size=4096)
 set_target_properties(EFIPrekernel PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/linker.ld)
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
