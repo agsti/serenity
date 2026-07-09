@@ -23,6 +23,8 @@ struct PlatformInitTableEntry {
 
 static constinit auto const s_platform_init_table = to_array<PlatformInitTableEntry>({
 #if ARCH(AARCH64)
+    { "nintendo,nintendo-switch"sv, nintendo_switch_platform_init },
+    { "nvidia,tegra210"sv, nintendo_switch_platform_init },
     { "linux,dummy-virt"sv, virt_platform_init },
     { "raspberrypi,3-model-b"sv, raspberry_pi_3_4_platform_init },
     { "raspberrypi,4-model-b"sv, raspberry_pi_3_4_platform_init },

@@ -1,0 +1,39 @@
+/dts-v1/;
+
+/ {
+    #address-cells = <2>;
+    #size-cells = <2>;
+
+    compatible = "nintendo,nintendo-switch", "nvidia,tegra210";
+    model = "Nintendo Switch";
+
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x0 0x80000000 0x1 0x00000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        framebuffer@c0400000 {
+            reg = <0x0 0xc0400000 0x0 0x003c0000>;
+            no-map;
+        };
+    };
+
+    framebuffer@c0400000 {
+        compatible = "simple-framebuffer";
+        reg = <0x0 0xc0400000 0x0 0x003c0000>;
+        width = <1280>;
+        height = <768>;
+        stride = <5120>;
+        format = "a8r8g8b8";
+        status = "okay";
+    };
+
+    chosen {
+        bootargs = "graphics_subsystem_mode=off serial_debug";
+    };
+};

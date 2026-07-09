@@ -121,6 +121,11 @@ elseif("${SERENITY_ARCH}" STREQUAL "aarch64")
         BYPRODUCTS ${CMAKE_BINARY_DIR}/raspberry_pi_disk_image
         USES_TERMINAL
     )
+    add_custom_target(switch-first-boot-package
+        COMMAND "${CMAKE_COMMAND}" -E env ${SHARED_ENV_VARIABLES} "${SerenityOS_SOURCE_DIR}/Meta/build-image-switch.sh"
+        BYPRODUCTS ${CMAKE_BINARY_DIR}/switch_first_boot
+        USES_TERMINAL
+    )
 endif()
 
 add_custom_target(install-native-partition

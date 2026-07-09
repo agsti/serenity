@@ -45,6 +45,8 @@ static constexpr int root_mount_flags = 0;
 
 static constexpr StringView partition_uuid_prefix = "PARTUUID:"sv;
 
+static constexpr StringView linux_mmc_block_device_prefix = "/dev/mmcblk"sv;
+
 static constexpr StringView partition_number_prefix = "part"sv;
 static constexpr StringView block_device_prefix = "block"sv;
 
@@ -183,6 +185,12 @@ UNMAP_AFTER_INIT void StorageManagement::enumerate_storage_devices()
 UNMAP_AFTER_INIT void StorageManagement::dump_storage_devices_and_partitions() const
 {
     critical_dmesgln("StorageManagement: Detected {} storage devices", m_storage_devices.size_slow());
+    critical_dmesgln("StorageManagement: Registered {} storage controllers", m_controllers.size());
+    for (auto const& controller : m_controllers) {
+        critical_dmesgln("  Controller: id {}, hardware-relative id {}, devices {}",
+            controller->controller_id(), controller->hardware_relative_controller_id(), controller->devices_count());
+    }
+
     for (auto const& storage_device : m_storage_devices) {
         auto const& partitions = storage_device.partitions();
         if (partitions.is_empty()) {
@@ -378,6 +386,41 @@ UNMAP_AFTER_INIT bool StorageManagement::determine_boot_device(StringView boot_a
 {
     m_boot_argument = boot_argument;
 
+    if (m_boot_argument.starts_with(linux_mmc_block_device_prefix)) {
+        auto linux_mmc_address = m_boot_argument.substring_view(linux_mmc_block_device_prefix.length());
+        auto controller_number_view = linux_mmc_address.find_first_split_view('p');
+        if (controller_number_view == linux_mmc_address)
+            PANIC("StorageManagement: Invalid root boot parameter.");
+
+        auto controller_number = controller_number_view.to_number<unsigned>();
+        auto linux_partition_number = linux_mmc_address.substring_view(controller_number_view.length() + 1).to_number<unsigned>();
+        if (!controller_number.has_value() || !linux_partition_number.has_value() || linux_partition_number.value() == 0)
+            PANIC("StorageManagement: Invalid root boot parameter.");
+
+        auto serenity_partition_number = linux_partition_number.value() - 1;
+        for (auto& storage_device : m_storage_devices) {
+            if (storage_device.command_set() != StorageDevice::CommandSet::SD)
+                continue;
+
+            auto storage_device_lun = storage_device.logical_unit_number_address();
+            if (storage_device.parent_controller_hardware_relative_id() != controller_number.value()
+                || storage_device_lun.target_id != 0
+                || storage_device_lun.disk_id != 0) {
+                continue;
+            }
+
+            if (storage_device.partitions().size() <= serenity_partition_number) {
+                dump_storage_devices_and_partitions();
+                PANIC("StorageManagement: Invalid partition number parameter.");
+            }
+
+            m_boot_block_device = *storage_device.partitions()[serenity_partition_number];
+            return true;
+        }
+
+        return false;
+    }
+
     if (m_boot_argument.starts_with(block_device_prefix)) {
         determine_block_boot_device();
         return m_boot_block_device;
@@ -464,8 +507,20 @@ ErrorOr<NonnullRefPtr<VFSRootContext>> StorageManagement::create_first_vfs_root_
     }
     auto description = TRY(OpenFileDescription::try_create(boot_device_description.release_nonnull()));
 
-    auto fs = TRY(FileBackedFileSystem::create_and_append_filesystems_list_from_mount_file_and_description(mount_file, description));
-    return TRY(VFSRootContext::create_with_filesystem(VFSRootContext::AddToGlobalContextList::Yes, fs));
+    auto fs_or_error = FileBackedFileSystem::create_and_append_filesystems_list_from_mount_file_and_description(mount_file, description);
+    if (fs_or_error.is_error()) {
+        critical_dmesgln("StorageManagement: Failed to mount boot device as ext2: {}", fs_or_error.error());
+        dump_storage_devices_and_partitions();
+        return fs_or_error.release_error();
+    }
+
+    auto root_context_or_error = VFSRootContext::create_with_filesystem(VFSRootContext::AddToGlobalContextList::Yes, fs_or_error.release_value());
+    if (root_context_or_error.is_error()) {
+        critical_dmesgln("StorageManagement: Failed to create first VFS root context: {}", root_context_or_error.error());
+        return root_context_or_error.release_error();
+    }
+
+    return root_context_or_error.release_value();
 }
 
 UNMAP_AFTER_INIT void StorageManagement::initialize(bool poll)

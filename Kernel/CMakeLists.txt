@@ -529,6 +529,8 @@ elseif("${SERENITY_ARCH}" STREQUAL "aarch64")
         Arch/aarch64/Time/PL031.cpp
         Arch/aarch64/vector_table.S
 
+        Arch/aarch64/PlatformInit/NintendoSwitch.cpp
+        Arch/aarch64/PlatformInit/NintendoSwitchSDHCI.cpp
         Arch/aarch64/PlatformInit/RaspberryPi.cpp
         Arch/aarch64/PlatformInit/Virt.cpp
 
@@ -866,7 +868,7 @@ if("${SERENITY_ARCH}" STREQUAL "aarch64")
     )
     add_custom_target(generate_kernel_linker_script DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/linker.ld)
 
-    target_link_options(Kernel PRIVATE LINKER:-T ${CMAKE_CURRENT_BINARY_DIR}/linker.ld -nostdlib)
+    target_link_options(Kernel PRIVATE LINKER:-T ${CMAKE_CURRENT_BINARY_DIR}/linker.ld -nostdlib LINKER:-z,max-page-size=4096)
     set_target_properties(Kernel PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/linker.ld")
 elseif("${SERENITY_ARCH}" STREQUAL "riscv64")
     add_custom_command(

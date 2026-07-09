@@ -28,6 +28,7 @@ Make sure to read the basic [Build Instructions](BuildInstructions.md) first.
 
 -   [Bare Metal Installation](BareMetalInstallation.md)
 -   [Running On Raspberry Pi](RunningOnRaspberryPi.md)
+-   [Running On Nintendo Switch](RunningOnNintendoSwitch.md)
 
 ## Configuring Editors and Language Servers
 

@@ -84,12 +84,14 @@ struct GICv2::CPUInterfaceRegisters {
 };
 static_assert(AssertSize<GICv2::CPUInterfaceRegisters, 0x1004>());
 
+static constexpr size_t gicv2_cpu_interface_registers_required_size = offsetof(GICv2::CPUInterfaceRegisters, identification) + sizeof(u32);
+
 UNMAP_AFTER_INIT ErrorOr<NonnullLockRefPtr<GICv2>> GICv2::try_to_initialize(DeviceTree::Device::Resource distributor_registers_resource, DeviceTree::Device::Resource cpu_interface_registers_resource)
 {
     if (distributor_registers_resource.size < sizeof(DistributorRegisters))
         return EINVAL;
 
-    if (cpu_interface_registers_resource.size < sizeof(CPUInterfaceRegisters))
+    if (cpu_interface_registers_resource.size < gicv2_cpu_interface_registers_required_size)
         return EINVAL;
 
     auto distributor_registers = TRY(Memory::map_typed_writable<DistributorRegisters volatile>(distributor_registers_resource.paddr));

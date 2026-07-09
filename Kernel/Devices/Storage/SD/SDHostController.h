@@ -36,14 +36,14 @@ public:
 protected:
     virtual SD::HostControlRegisterMap volatile* get_register_map_base_address() = 0;
     virtual ErrorOr<u32> retrieve_sd_clock_frequency();
-
-private:
-    ErrorOr<NonnullRefPtr<SDMemoryCard>> try_initialize_inserted_card();
-
-    bool is_card_inserted() const
+    virtual bool is_card_inserted() const
     {
         return m_registers->present_state.card_inserted;
     }
+    virtual void prepare_controller_for_command_io() { }
+
+private:
+    ErrorOr<NonnullRefPtr<SDMemoryCard>> try_initialize_inserted_card();
 
     SD::HostVersion host_version() { return m_registers->slot_interrupt_status_and_version.specification_version_number; }
 

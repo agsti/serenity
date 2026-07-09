@@ -13,6 +13,21 @@
 .global start
 .type start, @function
 start:
+    // Linux arm64 Image header. Hekate's L4T path reaches us through a
+    // Linux-style bootloader stack, so keep the raw binary recognizable as an
+    // arm64 Image while still branching into Serenity's existing entry code.
+    b .Lserenity_start
+    .long 0                         // code1
+    .quad 0x80000                   // text_offset
+    .quad 0x4000000                 // image_size (64 MiB reserved by the bootloader)
+    .quad 0                         // flags
+    .quad 0                         // res2
+    .quad 0                         // res3
+    .quad 0                         // res4
+    .long 0x644d5241                // magic: "ARM\x64"
+    .long 0                         // res5
+
+.Lserenity_start:
     // Let only core 0 continue, put other cores to sleep.
     mrs x13, MPIDR_EL1
     and x13, x13, 0xff

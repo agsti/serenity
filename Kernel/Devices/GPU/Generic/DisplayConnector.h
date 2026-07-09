@@ -35,7 +35,7 @@ protected:
     virtual ErrorOr<void> unblank() override { return Error::from_errno(ENOTSUP); }
 
     virtual bool partial_flush_support() const override final { return false; }
-    virtual bool flush_support() const override final { return false; }
+    virtual bool flush_support() const override final { return true; }
     // Note: This is "possibly" a paravirtualized hardware, but since we don't know, we assume there's no refresh rate...
     // We rely on the BIOS and/or the bootloader to initialize the hardware for us, so we don't really care about
     // the specific implementation and settings that were chosen with the given hardware as long as we just
