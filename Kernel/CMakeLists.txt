@@ -525,6 +525,7 @@ elseif("${SERENITY_ARCH}" STREQUAL "aarch64")
         Arch/aarch64/vector_table.S
 
         Arch/aarch64/PlatformInit/NintendoSwitch.cpp
+        Arch/aarch64/PlatformInit/NintendoSwitchSDHCI.cpp
         Arch/aarch64/PlatformInit/RaspberryPi.cpp
         Arch/aarch64/PlatformInit/Virt.cpp
 

@@ -92,16 +92,20 @@ ErrorOr<void> SDHostController::initialize()
     if (!m_registers)
         return EIO;
 
-    if (host_version() != SD::HostVersion::Version3 && host_version() != SD::HostVersion::Version2)
+    if (host_version() != SD::HostVersion::Version4 && host_version() != SD::HostVersion::Version3 && host_version() != SD::HostVersion::Version2)
         return ENOTSUP;
 
-    TRY(reset_host_controller());
+    if (auto reset_result = reset_host_controller(); reset_result.is_error())
+        return reset_result.release_error();
 
     m_registers->interrupt_status_enable = 0xffffffff;
+    prepare_controller_for_command_io();
 
     auto card_or_error = try_initialize_inserted_card();
     if (card_or_error.is_error() && card_or_error.error().code() != ENODEV) {
         dmesgln("SDHostController: Failed to initialize inserted card: {}", card_or_error.error());
+    } else if (card_or_error.is_error()) {
+        dbgln("SDHostController: No inserted card detected");
     } else if (!card_or_error.is_error()) {
         m_card = card_or_error.release_value();
     }
@@ -120,7 +124,7 @@ void SDHostController::try_enable_dma()
             dbgln("Allocated SDHC DMA buffer at {}", m_dma_region->physical_page(0)->paddr());
             // FIXME: This check does not seem to work, qemu supports 64 bit addressing, but we don't seem to detect it
             // FIXME: Hardcoding to use the 64 bit mode leads to transfer timeouts, without any errors reported from qemu
-            if (host_version() != SD::HostVersion::Version3 && m_registers->capabilities.dma_64_bit_addressing_v3) {
+            if (host_version() != SD::HostVersion::Version3 && host_version() != SD::HostVersion::Version4 && m_registers->capabilities.dma_64_bit_addressing_v3) {
                 dbgln("Setting SDHostController to operate using ADMA2 with 64 bit addressing");
                 m_mode = OperatingMode::ADMA2_64;
                 m_registers->host_configuration_0 = m_registers->host_configuration_0 | dma_select_adma2_64;
@@ -154,7 +158,6 @@ ErrorOr<NonnullRefPtr<SDMemoryCard>> SDHostController::try_initialize_inserted_c
         dbgln("FIXME: Support voltages other than 3.3V/3.0V");
         return ENOTSUP;
     }
-
     // 2. Set SD Bus Voltage Select in the Power Control register with maximum voltage that the Host
     //    Controller supports.
     // 3. Set SD Bus Power in the Power Control register to 1.
@@ -238,7 +241,6 @@ ErrorOr<NonnullRefPtr<SDMemoryCard>> SDHostController::try_initialize_inserted_c
         })) {
         return card_is_usable ? EIO : ENODEV;
     }
-
     // 6. If you requested to switch to 1.8V, and the card accepts, execute a voltage switch sequence
     //    (we didn't ask it)
 
@@ -325,7 +327,7 @@ ErrorOr<NonnullRefPtr<SDMemoryCard>> SDHostController::try_initialize_inserted_c
 
 bool SDHostController::retry_with_timeout(Function<bool()> f, i64 delay_between_tries_us)
 {
-    int timeout = 100;
+    int timeout = 10000;
     bool success = false;
     while (!success && timeout > 0) {
         success = f();
@@ -364,6 +366,7 @@ ErrorOr<void> SDHostController::issue_command(SD::Command const& cmd, u32 argume
 
     // 5. Set registers as described in Table 1-2 except Command register.
     m_registers->argument_1 = argument;
+    m_registers->interrupt_status.raw = 0xffffffff;
 
     // 6. Set the Command register.
     m_registers->transfer_mode_and_command = cmd.raw;
@@ -381,9 +384,12 @@ ErrorOr<SDHostController::Response> SDHostController::wait_for_response()
     // 1. Wait for the Command Complete Interrupt. If the Command Complete
     // Interrupt has occurred, go to step (2).
     if (!retry_with_timeout(
-            [&]() { return m_registers->interrupt_status.command_complete; })) {
+            [&]() { return m_registers->interrupt_status.command_complete || m_registers->interrupt_status.error_interrupt; })) {
         return EIO;
     }
+
+    if (m_registers->interrupt_status.error_interrupt)
+        return EIO;
 
     // 2. Write 1 to Command Complete in the Normal Interrupt Status register to clear this bit
     m_registers->interrupt_status.raw = command_complete;
@@ -482,7 +488,7 @@ ErrorOr<u32> SDHostController::calculate_sd_clock_divisor(u32 sd_clock_frequency
     //     | 000h | Base Clock (10MHz-255MHz)     |
     //     +------+-------------------------------+
     //
-    if (host_version() == SD::HostVersion::Version3) {
+    if (host_version() == SD::HostVersion::Version3 || host_version() == SD::HostVersion::Version4) {
         if (frequency == sd_clock_frequency)
             return 0;
 
@@ -511,7 +517,7 @@ ErrorOr<void> SDHostController::sd_clock_supply(u32 frequency)
     // 2. Set Internal Clock Enable and SDCLK Frequency Select in the Clock Control register
     u32 const eight_lower_bits_of_sdclk_frequency_select = (divisor & 0xff) << 8;
     u32 sdclk_frequency_select = eight_lower_bits_of_sdclk_frequency_select;
-    if (host_version() == SD::HostVersion::Version3) {
+    if (host_version() == SD::HostVersion::Version3 || host_version() == SD::HostVersion::Version4) {
         u32 const two_upper_bits_of_sdclk_frequency_select = (divisor >> 8 & 0x3) << 6;
         sdclk_frequency_select |= two_upper_bits_of_sdclk_frequency_select;
     }
