@@ -905,8 +905,12 @@ void Process::finalize()
     if (g_init_pid != 0 && pid() == g_init_pid) {
         if (g_in_system_shutdown)
             dbgln("Init process quitting for shutdown.");
-        else
-            PANIC("Init process quit unexpectedly. Exit code: {}", termination_status());
+        else {
+            auto process_name = name().with([](auto& process_name) {
+                return process_name.representable_view();
+            });
+            PANIC("Init process '{}' quit unexpectedly. Exit code: {}", process_name, termination_status());
+        }
     }
 
     if (is_dumpable()) {
