@@ -19,7 +19,7 @@ start:
     b .Lserenity_start
     .long 0                         // code1
     .quad 0x80000                   // text_offset
-    .quad 0                         // image_size (0 is accepted by older arm64 boot protocol users)
+    .quad 0x4000000                 // image_size (64 MiB reserved by the bootloader)
     .quad 0                         // flags
     .quad 0                         // res2
     .quad 0                         // res3
@@ -28,6 +28,22 @@ start:
     .long 0                         // res5
 
 .Lserenity_start:
+    // Temporary Nintendo Switch first-entry visual probe.
+    // Fill the expected Hekate simple-framebuffer at 0xc0400000 with opaque red
+    // and halt. Remove this once we know the L4T path reaches Serenity code.
+    mov x14, #0xc040
+    lsl x14, x14, #16
+    mov w15, #0x00ff
+    movk w15, #0xffff, lsl #16
+    mov x16, #0x003c
+    lsl x16, x16, #16
+    add x16, x16, x14
+.Lswitch_framebuffer_probe_loop:
+    str w15, [x14], #4
+    cmp x14, x16
+    b.lt .Lswitch_framebuffer_probe_loop
+    b halt
+
     // Let only core 0 continue, put other cores to sleep.
     mrs x13, MPIDR_EL1
     and x13, x13, 0xff
