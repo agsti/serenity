@@ -19,8 +19,10 @@ Known-good milestone:
 Hekate/L4T -> U-Boot -> Serenity uImage -> Switchroot DTB -> SDHCI -> ext2
 root -> /bin/init -> SystemServer text mode -> Shell.
 
-Keep `system_mode=text` for first-boot packages until graphical device support
-exists.
+Keep a `system_mode=text` Hekate entry as the known-good fallback. A separate
+graphical portrait entry can omit `system_mode=text` and pass
+`graphics_subsystem_mode=limited` to test WindowServer on the
+bootloader-provided framebuffer.
 
 ## Committed Serenity Changes
 
@@ -153,15 +155,30 @@ The working local package experiment therefore changed the package layout to:
 /switchroot/serenity/tegra210-nintendo-switch-serenity.dtb
 ```
 
-The updated `serenity.ini` used:
+The package now emits two Hekate entries. The known-good text entry uses:
 
 ```ini
-[SerenityOS First Boot]
+[SerenityOS Text Mode]
 l4t=1
 boot_prefixes=/switchroot/serenity/
 id=SWR-SER
 rootdev=mmcblk0p2
 bootargs_extra=init=/bin/init system_mode=text
+r2p_action=normal
+fbconsole=0
+uart_port=0
+```
+
+The experimental graphical portrait entry uses the same boot files but asks the
+kernel to use only the preinitialized framebuffer:
+
+```ini
+[SerenityOS Graphical Portrait]
+l4t=1
+boot_prefixes=/switchroot/serenity/
+id=SWR-SGP
+rootdev=mmcblk0p2
+bootargs_extra=init=/bin/init graphics_subsystem_mode=limited
 r2p_action=normal
 fbconsole=0
 uart_port=0
@@ -367,9 +384,11 @@ dtc -I dtb -O dts /path/to/file.dtb | rg -n "framebuffer|simple-framebuffer|widt
 
 ## Remaining Work
 
-- Add native Tegra display support and switch first-boot packages away from
-  `system_mode=text`.
-- Decide whether Serenity should rotate the early framebuffer console for the
-  Switch's portrait memory layout.
+- Test graphical portrait mode on hardware and collect the first WindowServer
+  failure, if any.
+- Add a rotated framebuffer connector for landscape `1280x720` output on top
+  of the Switch's portrait memory layout.
+- Add native Tegra display support so Serenity does not depend on Hekate's
+  preinitialized framebuffer.
 - Replace bootloader-provided Tegra SDHCI state with native clock, reset,
   pinctrl, and power management drivers.

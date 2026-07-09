@@ -53,7 +53,7 @@ cp "${SWITCHROOT_BOOTSTACK_DIR}/nx-plat.dtimg" "${serenity_dir}/nx-plat.dtimg"
 dtc -I dts -O dtb -o "${serenity_dir}/tegra210-nintendo-switch-serenity.dtb" "${dts}"
 
 cat >"${hekate_ini_dir}/serenity.ini" <<EOF
-[SerenityOS First Boot]
+[SerenityOS Text Mode]
 l4t=1
 boot_prefixes=/switchroot/serenity/
 id=SWR-SER
@@ -62,16 +62,30 @@ bootargs_extra=init=/bin/init system_mode=text
 r2p_action=normal
 fbconsole=0
 uart_port=0
+
+[SerenityOS Graphical Portrait]
+l4t=1
+boot_prefixes=/switchroot/serenity/
+id=SWR-SGP
+rootdev=${switch_rootdev}
+bootargs_extra=init=/bin/init graphics_subsystem_mode=limited
+r2p_action=normal
+fbconsole=0
+uart_port=0
 EOF
 
 cat >"${output_dir}/README.txt" <<'EOF'
 Copy the contents of this directory to the root of the Switch SD card.
-In Hekate, open More Configs and launch "SerenityOS First Boot".
+In Hekate, open More Configs and launch "SerenityOS Text Mode" for the
+known-good text shell, or "SerenityOS Graphical Portrait" to try WindowServer
+on the bootloader-provided portrait framebuffer.
 
-Expected first milestone:
+Expected milestones:
 - Hekate loads the Switchroot L4T bootstack from /switchroot/serenity/.
 - U-Boot loads /switchroot/serenity/uImage.
-- Serenity reaches its AArch64 entry point.
+- Text mode reaches the Serenity shell.
+- Graphical portrait mode starts graphical userspace on the native 720x1280
+  framebuffer. Landscape orientation requires a later rotated framebuffer path.
 EOF
 
 echo "Switch first-boot package written to ${output_dir}"

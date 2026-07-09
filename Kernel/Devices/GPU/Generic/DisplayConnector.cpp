@@ -54,7 +54,7 @@ void GenericDisplayConnector::disable_console()
 
 ErrorOr<void> GenericDisplayConnector::flush_first_surface()
 {
-    return Error::from_errno(ENOTSUP);
+    return {};
 }
 
 }
